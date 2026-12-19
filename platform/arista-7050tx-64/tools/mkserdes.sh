@@ -51,12 +51,16 @@ bash cat /etc/fdl' 2>/dev/null) || {
 fi
 [ -n "$src" ] || { echo "$0: no input" >&2; exit 1; }
 
-get() {
-	printf '%s\n' "$src" |
-		sed -n "s/.*'\\{0,1\\}$1'\\{0,1\\}[^0-9-]\\{1,\\}\\([0-9]\\{1,\\}\\).*/\\1/p" |
-		head -1
-}
-pre=$(get preTap); main=$(get mainTap); post=$(get postTap)
+# The taps are positional: tridentQsfpPortInfo holds ((portId, ...), [subport,
+# ...]) and each subport tuple ends in postTap, mainTap, preTap.
+CAGE="${SERDES_CAGE:-52}"
+taps=$(printf '%s\n' "$src" | awk -v cage="$CAGE" '
+	/tridentQsfpPortInfo *=/ { inq = 1 }
+	inq && match($0, "\\( *\\( *" cage " *,") { want = 1; next }
+	want { gsub(/[][()\t ]/, ""); split($0, f, ","); print f[9], f[10], f[11]; exit }')
+read -r post main pre <<EOF
+$taps
+EOF
 for v in pre main post; do
 	eval "val=\$$v"
 	[ -n "$val" ] || { echo "$0: could not read ${v}Tap from the description file" >&2; exit 1; }

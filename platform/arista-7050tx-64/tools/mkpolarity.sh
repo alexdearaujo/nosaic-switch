@@ -81,7 +81,10 @@ function hex(s,   i, c, d, n) {
     port = substr(stem, u + 1) + 0
     fam  = substr(stem, 1, u)
 
-    if (port <= 48 || breakout == "1") { print line; next }
+    if (port <= 48) { print line; next }
+    # Some EOS versions add PHY-less 40G ports 65+ on spare cores; not panel ports.
+    if (port > 64) next
+    if (breakout == "1") { print line; next }
 
     # Accumulate the cage. Each lane contributes a distinct bit, so adding is
     # the same as or-ing and needs no bitwise operator -- which POSIX awk
@@ -129,7 +132,9 @@ SURVIVOR_FILTER='
 
     # Below the cages every port survives. At and above them, only the first
     # lane of each group is still a port once the cage runs as one 40G.
-    if (port <= 48 || breakout == "1") { print line; next }
+    if (port <= 48) { print line; next }
+    if (port > 64) next
+    if (breakout == "1") { print line; next }
     if ((port - 49) % 4 == 0) print line
 }'
 

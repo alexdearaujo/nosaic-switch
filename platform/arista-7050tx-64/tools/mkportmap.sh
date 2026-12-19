@@ -112,6 +112,8 @@ LANE_FILTER='
     fam  = substr(stem, 1, u)
 
     if (port <= 48)          { print line; next }
+    # Some EOS versions add PHY-less 40G ports 65+ on spare cores; not panel ports.
+    if (port > 64)           { next }
     if (breakout == "1")     { print line; next }
     if (fam == "phy_an_c37_" || fam == "phy_an_c73_") { print line; next }
     if ((port - 49) % 4 != 0) { next }
