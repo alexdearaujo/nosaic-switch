@@ -51,6 +51,7 @@ else
            -v nosaic-gocache:/root/.cache/go-build \
            -v nosaic-gomod:/root/go/pkg/mod \
            -e HOME=/root \
+           $(DOCKER_RUN_ARGS) \
            $(BUILDER_IMAGE)
 endif
 

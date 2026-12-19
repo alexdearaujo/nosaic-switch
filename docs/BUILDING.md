@@ -72,6 +72,19 @@ JOBS   = 8
 
 # Only if your Docker cannot create a private network namespace; see below.
 # DOCKER_NETWORK = host
+
+# Extra `docker run` flags for every builder container. Empty by default.
+# DOCKER_RUN_ARGS = ...
+```
+
+**Docker Desktop on macOS** cannot unpack the kernel tree onto the shared
+repository: GNU tar stops with "Directory renamed before its status could be
+extracted". Keep the build caches in named volumes instead:
+
+```make
+DOCKER_RUN_ARGS = -v nosaic-pkg:/src/.cache/pkg \
+                  -v nosaic-sysroot:/src/.cache/sysroot \
+                  -v nosaic-image:/src/.cache/image
 ```
 
 **The toolchain needs about 6 GB.** Building gcc links `lto1`, which is the
