@@ -146,7 +146,7 @@ func (ExecNetOps) ConfigureIface(ic IfaceConfig) error {
 	if ic.MTU > 0 {
 		_ = runIP("link", "set", "dev", ic.Name, "mtu", strconv.Itoa(ic.MTU))
 	}
-	if ic.MAC != "" && ic.MAC != "auto" {
+	if ic.MAC != "" && ic.MAC != "auto" && !hasMAC(ic.Name, ic.MAC) {
 		_ = runIP("link", "set", "dev", ic.Name, "down")
 		_ = runIP("link", "set", "dev", ic.Name, "address", ic.MAC)
 	}
@@ -155,6 +155,13 @@ func (ExecNetOps) ConfigureIface(ic IfaceConfig) error {
 		_ = runIP("addr", "replace", ic.CIDR, "dev", ic.Name)
 	}
 	return runIP("link", "set", "dev", ic.Name, "up")
+}
+
+// hasMAC reports whether name already carries mac. Setting a MAC takes the
+// link down, so redoing it on every self-heal pass flaps the interface.
+func hasMAC(name, mac string) bool {
+	b, err := os.ReadFile(filepath.Join("/sys/class/net", name, "address"))
+	return err == nil && strings.EqualFold(strings.TrimSpace(string(b)), mac)
 }
 
 func (ExecNetOps) EnsureRoute(rc RouteConfig) error {
