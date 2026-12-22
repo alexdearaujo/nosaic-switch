@@ -270,8 +270,15 @@ func TestVerboseLongrunLogsThroughS6Log(t *testing.T) {
 	if !strings.Contains(lg, "s6-log") {
 		t.Errorf("logger does not run s6-log:\n%s", lg)
 	}
-	if !strings.Contains(lg, "s1000000") || !strings.Contains(lg, "n3") {
+	if !strings.Contains(lg, "s1000000") || !strings.Contains(lg, "n10") {
 		t.Errorf("logger has no size or rotation cap, so it can still fill the filesystem:\n%s", lg)
+	}
+	// Outside the slot overlay, so an install or rollback keeps it.
+	if !strings.Contains(lg, "s6-log -b n10 s1000000 T /mnt/data/log/nosd\n") {
+		t.Errorf("logger is not timestamped into /mnt/data/log:\n%s", lg)
+	}
+	if !strings.Contains(lg, "ln -s /mnt/data/log/nosd /var/log/nosd") {
+		t.Errorf("/var/log/nosd does not lead to the log:\n%s", lg)
 	}
 
 	// A quiet service gets none of this: no logger, no redirect.
