@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/salvaged-silicon/nosaic-switch/internal/nosd/mem"
+	"github.com/salvaged-silicon/nosaic-switch/internal/switchapi"
 )
 
 type fakeNetOps struct {
@@ -141,6 +142,13 @@ bogus line here
 	}
 	if cfg.VXLANVTEP != "10.255.0.1" || len(cfg.VXLANVNIs) != 2 || !cfg.VXLANVNIs[1].L3 {
 		t.Fatalf("unexpected VXLAN: %q %+v", cfg.VXLANVTEP, cfg.VXLANVNIs)
+	}
+}
+
+func TestParseSTPDefaultPriority(t *testing.T) {
+	cfg, _ := ParseNetworkConf("stp on\n")
+	if cfg.STP == nil || cfg.STP.Priority != switchapi.STPDefaultPriority {
+		t.Fatalf("stp on without priority: got %+v, want priority %d", cfg.STP, switchapi.STPDefaultPriority)
 	}
 }
 

@@ -371,7 +371,7 @@ func ParseNetworkConf(text string) (*Config, []string) {
 				}
 				cfg.STPPorts = append(cfg.STPPorts, sp)
 			} else {
-				sc := &STPConfig{Enabled: fields[1] == "on"}
+				sc := &STPConfig{Enabled: fields[1] == "on", Priority: switchapi.STPDefaultPriority}
 				for i := 2; i+1 < len(fields); i += 2 {
 					switch fields[i] {
 					case "priority":
