@@ -166,6 +166,7 @@ static char phy_led_lit[PHY_MAX_PORT + 1]; /* what we last wrote to 0xa83b */
 static char phy_copper[PHY_MAX_PORT + 1];  /* port has an external PHY */
 static char phy_matched[PHY_MAX_PORT + 1]; /* interface agrees with the wire */
 static int  phy_speed[PHY_MAX_PORT + 1];   /* speed it was matched at, Mb */
+static bcm_port_if_t phy_applied[PHY_MAX_PORT + 1]; /* what was written on match */
 static int  phy_rr = 1;                    /* round robin across candidates */
 static int  phy_rr_chk = 1;                /* round robin across matched ports */
 
@@ -860,11 +861,24 @@ void nosaic_phy_poll(void)
 	 * maintains, not a bus transaction. */
 	for (n = 1; n <= PHY_MAX_PORT; n++) {
 		int link = 0;
+		bcm_port_if_t have;
 
 		if (!phy_copper[n] || !phy_matched[n])
 			continue;
-		if (bcm_port_link_status_get(phy_unit, n, &link) != BCM_E_NONE || !link)
+		if (bcm_port_link_status_get(phy_unit, n, &link) != BCM_E_NONE || !link) {
 			phy_matched[n] = 0;
+			continue;
+		}
+
+		/* HW linkscan misses a pulled copper cable; a re-seat shows only as the SDK resetting the MAC to XFI. */
+		if (bcm_port_interface_get(phy_unit, n, &have) == BCM_E_NONE &&
+		    have != phy_applied[n]) {
+			printf("phy: port %d MAC interface drifted %s -> %s; "
+			       "re-matching\n", n, phy_if_name(phy_applied[n]),
+			       phy_if_name(have));
+			fflush(stdout);
+			phy_matched[n] = 0;
+		}
 	}
 
 	/* The drop the SDK does not report: re-read the speed of one matched
@@ -961,6 +975,7 @@ void nosaic_phy_poll(void)
 		}
 		phy_matched[port] = 1;
 		phy_speed[port] = speed;
+		phy_applied[port] = want;
 		if (have == want)
 			printf("phy: port %d negotiated %d Mb, MAC interface %s "
 			       "re-applied\n", port, speed, phy_if_name(want));
