@@ -102,6 +102,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
+#include <time.h>
 #include <unistd.h>
 
 #include <sal/types.h>
@@ -1442,6 +1443,68 @@ static int l2_dump_cb(int unit, bcm_l2_addr_t *info, void *user_data)
 	return BCM_E_NONE;
 }
 
+static long long stats_now_ms(void)
+{
+	struct timespec ts;
+
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
+
+/*
+ * Ports whose PHY queries stalled the sweep. On the 7050TX-64 a copper port
+ * whose BCM84848 firmware handshake failed blocks these calls for 7.36 s
+ * each, holding the SDK while rstp.c waits on it; four such ports held STP
+ * off its BPDUs past max-age every minute and swapped the root port.
+ */
+#define STATS_PHY_SLOW_MS 1000
+static char stats_phy_slow[MAX_TAPS];
+
+static void stats_phy_query(int i, int *lb, bcm_port_if_t *intf, uint32 *fd)
+{
+	bcm_port_ability_t ab;
+	long long t0, t1, t2, t3;
+
+	t0 = stats_now_ms();
+	bcm_port_loopback_get(tap_unit, taps[i].port, lb);
+	t1 = stats_now_ms();
+
+	/*
+	 * What the PHY says it can do, and how the MAC is
+	 * currently wired to it.
+	 *
+	 * ⚠ THIS IS THE ONLY THING HERE THAT PROVES A PHY IS
+	 * ALIVE ON A PORT WITH NO CARRIER.
+	 *
+	 * Every other field on this line looks identical on a
+	 * board whose external PHY is dead or was never bound:
+	 * the VLAN is still built, the tap still exists, frames
+	 * still leave the MAC, and the counters still read zero
+	 * in. bcm_port_ability_local_get cannot be answered
+	 * from the switch chip alone -- for a port behind an
+	 * external PHY the SDK has to reach the part over MDIO
+	 * -- so a copper ability mask on a dark port is
+	 * evidence that the whole path to the PHY works and is
+	 * merely waiting for a neighbour.
+	 *
+	 * A 10GBASE-T port reports the copper speeds it can
+	 * negotiate. A bare SerDes port reports its one speed.
+	 * The difference is the diagnosis.
+	 */
+	bcm_port_interface_get(tap_unit, taps[i].port, intf);
+	t2 = stats_now_ms();
+	memset(&ab, 0, sizeof(ab));
+	if (bcm_port_ability_local_get(tap_unit, taps[i].port, &ab) == BCM_E_NONE)
+		*fd = (uint32)ab.speed_full_duplex;
+	t3 = stats_now_ms();
+	if (t3 - t0 >= STATS_PHY_SLOW_MS) {
+		stats_phy_slow[i] = 1;
+		printf("port: %s (port %d) PHY queries took %lld ms (loopback %lld, "
+		       "interface %lld, ability %lld); no longer asked\n",
+		       taps[i].name, taps[i].port, t3 - t0, t1 - t0, t2 - t1, t3 - t2);
+	}
+}
+
 void nosaic_tap_stats(void)
 {
 	static const struct {
@@ -1488,38 +1551,11 @@ void nosaic_tap_stats(void)
 		{
 			int lb = -1, fmax = -1;
 			bcm_port_if_t intf = 0;
-			bcm_port_ability_t ab;
 			uint32 fd = 0;
 
-			bcm_port_loopback_get(tap_unit, taps[i].port, &lb);
 			bcm_port_frame_max_get(tap_unit, taps[i].port, &fmax);
-
-			/*
-			 * What the PHY says it can do, and how the MAC is
-			 * currently wired to it.
-			 *
-			 * ⚠ THIS IS THE ONLY THING HERE THAT PROVES A PHY IS
-			 * ALIVE ON A PORT WITH NO CARRIER.
-			 *
-			 * Every other field on this line looks identical on a
-			 * board whose external PHY is dead or was never bound:
-			 * the VLAN is still built, the tap still exists, frames
-			 * still leave the MAC, and the counters still read zero
-			 * in. bcm_port_ability_local_get cannot be answered
-			 * from the switch chip alone -- for a port behind an
-			 * external PHY the SDK has to reach the part over MDIO
-			 * -- so a copper ability mask on a dark port is
-			 * evidence that the whole path to the PHY works and is
-			 * merely waiting for a neighbour.
-			 *
-			 * A 10GBASE-T port reports the copper speeds it can
-			 * negotiate. A bare SerDes port reports its one speed.
-			 * The difference is the diagnosis.
-			 */
-			bcm_port_interface_get(tap_unit, taps[i].port, &intf);
-			memset(&ab, 0, sizeof(ab));
-			if (bcm_port_ability_local_get(tap_unit, taps[i].port, &ab) == BCM_E_NONE)
-				fd = (uint32)ab.speed_full_duplex;
+			if (!stats_phy_slow[i])
+				stats_phy_query(i, &lb, &intf, &fd);
 
 			printf("port: %s (port %d) link=%d lb=%d fmax=%d "
 			       "intf=%d ability=%#x tx-ok=%lu tx-err=%lu "
