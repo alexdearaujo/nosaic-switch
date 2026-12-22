@@ -55,6 +55,15 @@ struct tap_spec {
  */
 void nosaic_tap_link_filter(int (*fn)(int port));
 
+/*
+ * A board's own test for "this port's PHY will answer". A PHY whose firmware
+ * never started stalls the SDK for seconds per query, holding locks STP needs.
+ * Return 0 to have the datapath leave that PHY alone. Unset means every PHY is
+ * asked.
+ */
+void nosaic_tap_phy_filter(int (*fn)(int port));
+int  nosaic_tap_phy_ok(int port);
+
 int nosaic_tap_start(int unit, const struct tap_spec *specs, int n);
 
 /*

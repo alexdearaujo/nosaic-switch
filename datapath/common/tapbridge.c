@@ -188,6 +188,19 @@ void nosaic_tap_link_filter(int (*fn)(int port))
 {
 	tap_link_real = fn;
 }
+
+static int (*tap_phy_usable)(int port);
+
+void nosaic_tap_phy_filter(int (*fn)(int port))
+{
+	tap_phy_usable = fn;
+}
+
+int nosaic_tap_phy_ok(int port)
+{
+	return tap_phy_usable == NULL || tap_phy_usable(port);
+}
+
 static int ntaps;
 static int tap_unit;
 
@@ -1554,7 +1567,7 @@ void nosaic_tap_stats(void)
 			uint32 fd = 0;
 
 			bcm_port_frame_max_get(tap_unit, taps[i].port, &fmax);
-			if (!stats_phy_slow[i])
+			if (!stats_phy_slow[i] && nosaic_tap_phy_ok(taps[i].port))
 				stats_phy_query(i, &lb, &intf, &fd);
 
 			printf("port: %s (port %d) link=%d lb=%d fmax=%d "

@@ -829,6 +829,11 @@ static void handle(FILE *out, const char *req)
 			fprintf(out, "{\"ok\":false,\"error\":\"need a port\"}\n");
 			return;
 		}
+		if (!nosaic_tap_phy_ok(port)) {
+			fprintf(out, "{\"ok\":false,\"error\":\"port %d: its PHY "
+				"firmware is not running; not asking it\"}\n", port);
+			return;
+		}
 		if (mode >= 0) {
 			rv = bcm_port_loopback_set(query_unit, port, mode);
 			if (rv != BCM_E_NONE) {

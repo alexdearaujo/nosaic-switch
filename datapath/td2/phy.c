@@ -166,6 +166,7 @@ static char phy_led_lit[PHY_MAX_PORT + 1]; /* what we last wrote to 0xa83b */
 static char phy_copper[PHY_MAX_PORT + 1];  /* port has an external PHY */
 static char phy_matched[PHY_MAX_PORT + 1]; /* interface agrees with the wire */
 static int  phy_speed[PHY_MAX_PORT + 1];   /* speed it was matched at, Mb */
+static char phy_fw_dead[PHY_MAX_PORT + 1]; /* firmware never came up */
 static int  phy_rr = 1;                    /* round robin across candidates */
 static int  phy_rr_chk = 1;                /* round robin across matched ports */
 
@@ -190,6 +191,13 @@ static int phy_link_is_real(int port)
 	if (!phy_copper[port])
 		return 1;
 	return phy_matched[port] ? 1 : 0;
+}
+
+static int phy_usable(int port)
+{
+	if (port < 1 || port > PHY_MAX_PORT)
+		return 1;
+	return !phy_fw_dead[port];
 }
 
 /* Which ports have an external PHY, from the properties rather than from a
@@ -818,9 +826,28 @@ int nosaic_phy_bind(int unit)
 	return 0;
 }
 
+/*
+ * Is this PHY's firmware running? 1e.0x400e bit 1 is the busy flag the SDK's own
+ * handshake polls; it stays set when the firmware never started. Such a PHY
+ * answers plain register reads quickly, but SDK port calls on it stall for
+ * about 7 s each (measured on et10/12/14/16 of the lab 7050TX-64).
+ */
+#define PHY_FW_STATUS_DEVAD 0x1e
+#define PHY_FW_STATUS_REG   0x400e
+#define PHY_FW_BUSY         0x0002
+
+static int phy_fw_running(int port)
+{
+	uint16 v = 0;
+
+	if (phy_reg_read(port, PHY_FW_STATUS_DEVAD, PHY_FW_STATUS_REG, &v) != 0)
+		return 1;   /* unreadable is not proof of anything; leave it to the SDK */
+	return v == 0xffff || !(v & PHY_FW_BUSY);
+}
+
 int nosaic_phy_start(int unit)
 {
-	int p, n = 0;
+	int p, n = 0, dead = 0;
 
 	phy_unit = unit;
 
@@ -828,9 +855,11 @@ int nosaic_phy_start(int unit)
 	 * copper port. Without it 42 of this board's 52 ports match "link and
 	 * no traffic" every interval and the one real fault is invisible. */
 	nosaic_tap_link_filter(phy_link_is_real);
+	nosaic_tap_phy_filter(phy_usable);
 	memset(phy_copper, 0, sizeof(phy_copper));
 	memset(phy_matched, 0, sizeof(phy_matched));
 	memset(phy_speed, 0, sizeof(phy_speed));
+	memset(phy_fw_dead, 0, sizeof(phy_fw_dead));
 	phy_any = 0;
 
 	phy_scan_properties();
@@ -838,21 +867,45 @@ int nosaic_phy_start(int unit)
 		/* Not an error. Every other board in the tree is like this. */
 		return 0;
 	}
-	for (p = 1; p <= PHY_MAX_PORT; p++)
-		if (phy_copper[p])
-			n++;
-	printf("phy: %d port(s) behind external PHYs; matching the MAC interface "
-	       "to the negotiated speed as they link\n", n);
+	for (p = 1; p <= PHY_MAX_PORT; p++) {
+		if (!phy_copper[p])
+			continue;
+		n++;
+		if (!phy_fw_running(p)) {
+			phy_fw_dead[p] = 1;
+			dead++;
+			printf("phy: port %d PHY firmware is not running (1e.0x400e "
+			       "busy); it cannot link, and nothing will query it\n", p);
+		}
+	}
+	printf("phy: %d port(s) behind external PHYs, %d with no running "
+	       "firmware; matching the MAC interface to the negotiated speed as "
+	       "they link\n", n, dead);
 	fflush(stdout);
 	return 0;
 }
 
 void nosaic_phy_poll(void)
 {
+	static int recheck;
 	int reads = 0, checks, n, start;
 
 	if (phy_unit < 0 || !phy_any)
 		return;
+
+	/* One register read per dead PHY a minute, so one that comes up later is
+	 * used again without a restart. */
+	if (++recheck >= 60) {
+		recheck = 0;
+		for (n = 1; n <= PHY_MAX_PORT; n++) {
+			if (!phy_copper[n] || !phy_fw_dead[n] || !phy_fw_running(n))
+				continue;
+			phy_fw_dead[n] = 0;
+			printf("phy: port %d PHY firmware is running now; querying it "
+			       "again\n", n);
+			fflush(stdout);
+		}
+	}
 
 	/* One sweep of the free information first: a link that has gone away
 	 * un-matches its port, because the speed can differ next time it comes
@@ -920,7 +973,7 @@ void nosaic_phy_poll(void)
 		bcm_port_if_t have;
 		bcm_port_if_t want;
 
-		if (!phy_copper[port] || phy_matched[port])
+		if (!phy_copper[port] || phy_matched[port] || phy_fw_dead[port])
 			continue;
 		if (bcm_port_link_status_get(phy_unit, port, &link) != BCM_E_NONE || !link)
 			continue;
